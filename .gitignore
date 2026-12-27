@@ -12,6 +12,7 @@
 # 依赖与构建产物（子项目内已各自忽略，此处兜底）
 node_modules
 dist
+deploy/
 
 # 本地下载/解包缓存
 .tmp-dl

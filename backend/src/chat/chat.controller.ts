@@ -196,10 +196,7 @@ export class ChatController {
 
   /** 删除「还没发出去」的附件（前端暂未接） */
   @Delete('attachments/:id')
-  removeAttachment(
-    @CurrentUser() userId: string,
-    @Param('id') id: string,
-  ) {
+  removeAttachment(@CurrentUser() userId: string, @Param('id') id: string) {
     return this.attachments.remove(userId, id);
   }
 

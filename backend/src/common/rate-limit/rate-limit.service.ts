@@ -61,18 +61,15 @@ export class RateLimitService {
      * 反复重连才 reject —— 实测 `POST /chat/attachments` **7.5~9 秒后返回 500**，
      * 用户看到的是「卡了很久然后失败」。
      */
-    const used = await this.redis.withTimeout(
-      async () => {
-        const count = await client.incr(key);
-        // 首次命中时设置过期时间，避免 key 永久留存
-        if (count === 1) {
-          await client.expire(key, WINDOW_SECONDS);
-        }
-        const ttl = await client.ttl(key);
-        return { count, ttl };
-      },
-      null,
-    );
+    const used = await this.redis.withTimeout(async () => {
+      const count = await client.incr(key);
+      // 首次命中时设置过期时间，避免 key 永久留存
+      if (count === 1) {
+        await client.expire(key, WINDOW_SECONDS);
+      }
+      const ttl = await client.ttl(key);
+      return { count, ttl };
+    }, null);
 
     /**
      * 限流器不可用 → **fail-open**（放行）。

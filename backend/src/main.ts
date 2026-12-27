@@ -5,6 +5,8 @@
  * 别挪进 prisma.service.ts 之类的地方，那会让「能否读到 env」取决于 import 顺序。
  */
 import 'dotenv/config';
+import { existsSync } from 'node:fs';
+import * as path from 'node:path';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Reflector } from '@nestjs/core';
@@ -14,6 +16,31 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor'
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 const bootLogger = new Logger('Process');
+
+/**
+ * 解析前端静态构建产物目录（用于单服务同域托管）。
+ *
+ * 优先级：
+ * 1. 显式配置的 FRONTEND_DIST_DIR 环境变量
+ * 2. 部署打包目录内的 ./public（scripts/build-cloudrun.mjs 默认产出位置）
+ * 3. monorepo 下在 backend/ 启动时的 ../frontend/dist
+ * 4. 在仓库根目录启动时的 ./frontend/dist
+ */
+function resolveFrontendDistDir(): string | null {
+  const candidates = [
+    process.env.FRONTEND_DIST_DIR,
+    path.resolve(process.cwd(), 'public'),
+    path.resolve(process.cwd(), '../frontend/dist'),
+    path.resolve(process.cwd(), 'frontend/dist'),
+  ].filter((dir): dir is string => Boolean(dir));
+
+  for (const dir of candidates) {
+    if (existsSync(path.join(dir, 'index.html'))) {
+      return path.resolve(dir);
+    }
+  }
+  return null;
+}
 
 /**
  * 「最后一道网」：接住没人处理的异步异常，**记录但不退出**。
@@ -34,7 +61,9 @@ const bootLogger = new Logger('Process');
 process.on('unhandledRejection', (reason) => {
   bootLogger.error(
     `未处理的 Promise 拒绝（进程继续运行）：${
-      reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)
+      reason instanceof Error
+        ? (reason.stack ?? reason.message)
+        : String(reason)
     }`,
   );
 });
@@ -42,7 +71,9 @@ process.on('unhandledRejection', (reason) => {
 process.on('uncaughtException', (reason) => {
   bootLogger.error(
     `未捕获异常（进程继续运行）：${
-      reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)
+      reason instanceof Error
+        ? (reason.stack ?? reason.message)
+        : String(reason)
     }`,
   );
 });
@@ -71,6 +102,75 @@ async function bootstrap() {
   app.useGlobalInterceptors(new ResponseInterceptor(reflector));
   app.useGlobalFilters(new HttpExceptionFilter());
   app.enableCors();
-  await app.listen(process.env.PORT ?? 3000);
+
+  /*
+   * 统一 API 前缀（默认 /api）：
+   * 单服务同域托管前端时，前端路由（/auth、/chat、/studio、/profile）与后端控制器
+   * 存在路径重名，统一挂在 /api 下可彻底隔离前后端路由；如需关闭可显式设 API_PREFIX=""。
+   */
+  const apiPrefix = (process.env.API_PREFIX ?? 'api').replace(/^\/+|\/+$/g, '');
+  if (apiPrefix) {
+    app.setGlobalPrefix(apiPrefix);
+  }
+
+  /*
+   * 单服务同域静态托管：
+   * 检测到前端构建产物（index.html）时由 NestJS 一并托管，适配 Cloud Run 单容器部署。
+   * 注意不直接 import 'express'（pnpm 严格模式下应用层解析不到传递依赖）。
+   */
+  const frontendDistDir = resolveFrontendDistDir();
+  if (frontendDistDir) {
+    const indexHtmlPath = path.join(frontendDistDir, 'index.html');
+    app.useStaticAssets(frontendDistDir, {
+      index: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    });
+
+    const apiBasePath = apiPrefix ? `/${apiPrefix}` : null;
+    const httpAdapter = app.getHttpAdapter();
+    const expressApp = httpAdapter.getInstance() as {
+      use: (
+        handler: (
+          req: { method: string; path: string },
+          res: {
+            setHeader: (name: string, value: string) => void;
+            sendFile: (filePath: string) => void;
+          },
+          next: () => void,
+        ) => void,
+      ) => void;
+    };
+
+    expressApp.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return next();
+      }
+      if (
+        (apiBasePath &&
+          (req.path === apiBasePath ||
+            req.path.startsWith(`${apiBasePath}/`))) ||
+        req.path === '/socket.io' ||
+        req.path.startsWith('/socket.io/') ||
+        req.path.startsWith('/assets/')
+      ) {
+        return next();
+      }
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(indexHtmlPath);
+    });
+
+    bootLogger.log(`已启用单服务同域托管前端静态资源：${frontendDistDir}`);
+  }
+
+  const defaultPort = process.env.NODE_ENV === 'production' ? 8080 : 3000;
+  const port = Number(process.env.PORT) || defaultPort;
+  await app.listen(port, '0.0.0.0');
+  bootLogger.log(
+    `服务已启动：http://0.0.0.0:${port}${apiPrefix ? ` (API 前缀 /${apiPrefix})` : ''}`,
+  );
 }
 bootstrap();

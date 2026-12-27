@@ -1,26 +1,22 @@
 import React, { useRef, useState } from 'react';
-import { ArrowLeft, MoreVertical, Pin, PinOff, Volume2, VolumeX } from 'lucide-react';
+import {
+  Menu,
+  MoreVertical,
+  PanelLeftOpen,
+  Pin,
+  PinOff,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import type { Conversation, Friend } from '@/types/chat';
-import { CHAT_COLUMN, peerAvatarClass } from '@/lib/chat-utils';
 import { conversationPeer, conversationTitle } from '@/stores/useChatStore';
 import { ContextMenu } from '@/components/ContextMenu';
-import { Avatar } from '@/components/Avatar';
 
 /**
- * 会话头部（Telegram 版）。
+ * 会话头部（对齐 Studio 文档模块 40px 面包屑顶栏）。
  *
- * 三件事按 Telegram 的比例来：头像用 48px（和会话列表同一档，
- * 切换会话时头像位置不会跳）、名字 15px、状态行 13px。
- * 头部底色是纯白，只有底边一条 hairline，不做阴影 ——
- * 加了阴影之后会和下面的壁纸一起形成两层"浮起来"的东西。
- *
- * 副标题按会话类型给不同信息：
- * - 单聊：在线状态（在线 / 离开 / 离线），比显示"最后上线时间"更省空间
- * - 群聊：成员名字，最多 3 个，超出用「等 N 人」
- *
- * 「更多」复用了通用 ContextMenu 组件而不是另写一套下拉：
- * 两者的定位与关闭逻辑完全一样，再写一份必然出现
- * 「一个支持 Esc、另一个不支持」这种不一致。
+ * 与工作台顶栏保持同高（h-10 / 40px）、同字号（12.5px 面包屑 + 10.5px 等宽状态），
+ * 单聊标题点击可查看对方主页；侧栏收起后在此处显示 PanelLeftOpen 展开按钮。
  */
 
 interface ChatHeaderProps {
@@ -29,10 +25,15 @@ interface ChatHeaderProps {
   meId: string; // 当前用户 id；推导标题时排除自己
   /** 正在输入的人名，非空时优先于在线状态显示 */
   typingName?: string;
-  onBack?: () => void; // 移动端返回按钮；不传则不渲染
+  /** 宽屏下左侧会话栏是否已收起 */
+  leftCollapsed?: boolean;
+  /** 宽屏下点击展开左侧会话栏 */
+  onExpandLeft?: () => void;
+  /** 窄屏下打开会话列表抽屉；不传则不渲染 */
+  onBack?: () => void;
   onTogglePin: () => void; // 菜单里的「置顶 / 取消置顶」
   onToggleMute: () => void; // 菜单里的「免打扰 / 取消免打扰」
-  /** 点头像看主页；群聊没有单一主页，不传 */
+  /** 点标题看主页；群聊没有单一主页，不传 */
   onOpenProfile?: (userId: string, name: string, at: { x: number; y: number }) => void;
 }
 
@@ -41,6 +42,8 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   friends,
   meId,
   typingName,
+  leftCollapsed = false,
+  onExpandLeft,
   onBack,
   onTogglePin,
   onToggleMute,
@@ -72,113 +75,125 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           ? '离开'
           : '离线';
 
-  return (
-    /*
-     * 分两层：外层只负责满宽的底色与下边框（分隔线要横贯整个会话区），
-     * 内层用与消息列、输入区相同的列约束 —— 否则头像和名字会贴在窗口最左边，
-     * 而下面的消息和输入框在中间，三条左基准线对不齐。
-     */
-    <div className="shrink-0 border-b border-tg-border-subtle bg-tg-surface px-3 py-2 sm:px-5">
-      <div className={`${CHAT_COLUMN} flex items-center gap-3`}>
-        {onBack && (
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="返回会话列表"
-            className="-ml-1 shrink-0 rounded-full p-2 text-tg-text-muted transition-colors hover:bg-tg-surface-hover md:hidden"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-        )}
+  const presenceDotClass =
+    peer?.presence === 'online'
+      ? 'bg-emerald-500'
+      : peer?.presence === 'away'
+        ? 'bg-amber-400'
+        : 'bg-[#cbd5e1]';
 
+  return (
+    <header className="flex h-10 shrink-0 items-center gap-2 border-b border-[#e7ecf2] bg-white px-3.5">
+      {leftCollapsed && onExpandLeft && (
+        <button
+          type="button"
+          onClick={onExpandLeft}
+          aria-label="展开侧栏"
+          title="展开侧栏"
+          aria-expanded={false}
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[#4a5462] transition-colors hover:bg-black/[0.05] hover:text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3d6ea8]"
+        >
+          <PanelLeftOpen size={15} aria-hidden="true" />
+        </button>
+      )}
+
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="打开会话列表"
+          title="打开会话列表"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[#4a5462] transition-colors hover:bg-black/[0.05] hover:text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3d6ea8] md:hidden"
+        >
+          <Menu size={15} aria-hidden="true" />
+        </button>
+      )}
+
+      <span className="shrink-0 text-[12.5px] text-[#8892a0]">聊天</span>
+      <span className="shrink-0 text-[#8892a0] opacity-45" aria-hidden="true">
+        /
+      </span>
+
+      <h2 className="min-w-0 truncate text-[12.5px] font-medium text-[#1a1f26]">
         {onOpenProfile && !isGroup && peer ? (
           <button
             type="button"
             aria-label={`查看 ${title} 的主页`}
-            className="shrink-0 rounded-full transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tg-brand/50"
+            title={`查看 ${title} 的主页`}
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
-              onOpenProfile(peer.id, title, { x: r.left + r.width / 2, y: r.top + r.height });
+              onOpenProfile(peer.id, title, { x: r.left + r.width / 2, y: r.bottom + 4 });
             }}
+            className="max-w-full truncate rounded px-1 py-0.5 text-left transition-colors hover:bg-black/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3d6ea8]"
           >
-            <Avatar
-              id={peer.id}
-              name={title}
-              size="lg"
-              presence={peer.presence}
-              fill={peerAvatarClass(peer.id)}
-            />
+            {title}
           </button>
         ) : (
-          <Avatar
-            id={peer?.id ?? conversation.id}
-            name={title}
-            size="lg"
-            presence={peer?.presence}
-            group={isGroup}
-            fill={peerAvatarClass(peer?.id ?? conversation.id)}
+          title
+        )}
+      </h2>
+
+      {conversation.muted && (
+        <VolumeX
+          className="h-3 w-3 shrink-0 text-[#8892a0]"
+          aria-label="免打扰"
+        />
+      )}
+
+      <div className="ml-1 flex min-w-0 items-center gap-1.5">
+        {!isGroup && !typingName && (
+          <span
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${presenceDotClass}`}
+            aria-hidden="true"
           />
         )}
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <h2 className="truncate text-[15px] font-medium text-tg-text">
-              {title}
-            </h2>
-            {conversation.muted && (
-              <VolumeX
-                className="h-3.5 w-3.5 shrink-0 text-tg-text-soft"
-                aria-label="免打扰"
-              />
-            )}
-          </div>
-          <p
-            className={`truncate text-[13px] ${
-              typingName
-                ? 'text-tg-brand'
-                : 'text-tg-text-muted'
-            }`}
-          >
-            {subtitle}
-          </p>
-        </div>
-
-        <button
-          ref={moreButtonRef}
-          type="button"
-          aria-label="会话设置"
-          aria-haspopup="menu"
-          aria-expanded={!!menuAt}
-          onClick={() => {
-            const rect = moreButtonRef.current?.getBoundingClientRect();
-            setMenuAt(rect ? { x: rect.right - 184, y: rect.bottom + 6 } : { x: 0, y: 0 });
-          }}
-          className="shrink-0 rounded-full p-2 text-tg-text-muted transition-colors hover:bg-tg-surface-hover"
+        <span
+          className={`truncate font-mono text-[10.5px] ${
+            typingName ? 'text-[#3d6ea8]' : 'text-[#8892a0]'
+          }`}
         >
-          <MoreVertical className="h-5 w-5" />
-        </button>
-
-        <ContextMenu
-          open={!!menuAt}
-          x={menuAt?.x ?? 0}
-          y={menuAt?.y ?? 0}
-          onClose={() => setMenuAt(null)}
-          items={[
-            {
-              id: 'pin',
-              label: conversation.pinned ? '取消置顶' : '置顶会话',
-              icon: conversation.pinned ? PinOff : Pin,
-              onSelect: onTogglePin,
-            },
-            {
-              id: 'mute',
-              label: conversation.muted ? '取消免打扰' : '开启免打扰',
-              icon: conversation.muted ? Volume2 : VolumeX,
-              onSelect: onToggleMute,
-            },
-          ]}
-        />
+          {subtitle}
+        </span>
       </div>
-    </div>
+
+      <span className="flex-1" />
+
+      <button
+        ref={moreButtonRef}
+        type="button"
+        aria-label="会话设置"
+        title="会话设置"
+        aria-haspopup="menu"
+        aria-expanded={!!menuAt}
+        onClick={() => {
+          const rect = moreButtonRef.current?.getBoundingClientRect();
+          setMenuAt(rect ? { x: rect.right - 184, y: rect.bottom + 6 } : { x: 0, y: 0 });
+        }}
+        className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[#8892a0] transition-colors hover:bg-black/[0.05] hover:text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3d6ea8]"
+      >
+        <MoreVertical className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+
+      <ContextMenu
+        open={!!menuAt}
+        x={menuAt?.x ?? 0}
+        y={menuAt?.y ?? 0}
+        onClose={() => setMenuAt(null)}
+        items={[
+          {
+            id: 'pin',
+            label: conversation.pinned ? '取消置顶' : '置顶会话',
+            icon: conversation.pinned ? PinOff : Pin,
+            onSelect: onTogglePin,
+          },
+          {
+            id: 'mute',
+            label: conversation.muted ? '取消免打扰' : '开启免打扰',
+            icon: conversation.muted ? Volume2 : VolumeX,
+            onSelect: onToggleMute,
+          },
+        ]}
+      />
+    </header>
   );
 };

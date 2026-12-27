@@ -14,14 +14,10 @@ import { Avatar } from '@/components/Avatar';
 import { peerAvatarClass } from '@/lib/chat-utils';
 
 /**
- * 添加好友。
- *
- * 这个弹窗直接连 store（而不是由页面透传 props）：它需要
- * 搜索、添加、好友列表三份状态，全部透传会让页面多出六七个
- * 只为了往下递的 prop。展示型组件（列表 / 气泡 / 输入区）仍走 props。
+ * 添加好友（对齐 Studio 冷白+钢蓝+石墨炭风格）。
  *
  * 搜索是「按需触发」的：空关键词不发请求，避免一打开弹窗
- * 就把全部用户拉一遍（后端也会因此被刷）。
+ * 就把全部用户拉一遍。
  */
 
 interface AddFriendDialogProps {
@@ -64,12 +60,12 @@ export const AddFriendDialog: React.FC<AddFriendDialogProps> = ({ open, onClose 
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-md gap-3 p-0">
-        <DialogHeader className="px-5 pt-5">
-          <DialogTitle className="text-[15px] font-medium text-tg-text">
+      <DialogContent className="max-w-md gap-3 rounded-[10px] border-[#e7ecf2] bg-white p-0">
+        <DialogHeader className="px-5 pt-4">
+          <DialogTitle className="text-[13.5px] font-semibold text-[#1a1f26]">
             添加好友
           </DialogTitle>
-          <DialogDescription className="text-[13px] text-tg-text-muted">
+          <DialogDescription className="text-[11.5px] text-[#4a5462]">
             按昵称、邮箱或账号前缀查找。
           </DialogDescription>
         </DialogHeader>
@@ -77,7 +73,10 @@ export const AddFriendDialog: React.FC<AddFriendDialogProps> = ({ open, onClose 
         <div className="px-5">
           <div className="flex gap-2">
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-tg-text-muted" />
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8892a0]"
+                aria-hidden="true"
+              />
               <input
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
@@ -86,65 +85,65 @@ export const AddFriendDialog: React.FC<AddFriendDialogProps> = ({ open, onClose 
                 }}
                 placeholder="输入昵称或邮箱"
                 aria-label="搜索用户"
-                className="w-full rounded-[10px] border border-tg-border bg-tg-surface py-2 pl-9 pr-3 text-[13px] text-tg-text-body placeholder:text-tg-text-muted focus:border-tg-brand focus:outline-none focus:ring-2 focus:ring-tg-brand-soft"
+                className="h-8 w-full rounded-md border border-[#e7ecf2] bg-white pl-8 pr-3 text-[12px] text-[#1a1f26] placeholder:text-[#8892a0] focus:border-[#3d6ea8] focus:outline-none"
               />
             </div>
             <Button
-              variant="brand"
               size="sm"
-              className="rounded-[10px] bg-tg-brand-press text-[13px] hover:bg-tg-brand-deep"
+              className="h-8 rounded-[7px] bg-[#2b2622] px-3 text-[12px] font-medium text-white hover:bg-[#2b2622]/90"
               disabled={!keyword.trim() || searching}
               onClick={() => void runSearch()}
             >
-              {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : '搜索'}
+              {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : '搜索'}
             </Button>
           </div>
         </div>
 
-        <div className="max-h-[42vh] overflow-y-auto px-2 pb-2">
+        <div className="max-h-[42vh] divide-y divide-[#f0f4f8] overflow-y-auto overscroll-contain px-3 pb-3">
           {searching ? (
             <div className="space-y-1 pt-1">
               {[0, 1].map((i) => (
-                <div key={i} className="flex items-center gap-2.5 px-2.5 py-2">
+                <div key={i} className="flex items-center gap-2.5 px-2 py-2">
                   <div className="h-7 w-7 animate-pulse rounded-full bg-black/[0.06]" />
                   <div className="h-3 w-1/3 animate-pulse rounded bg-black/[0.06]" />
                 </div>
               ))}
             </div>
           ) : results.length === 0 ? (
-            <p className="py-8 text-center text-[13px] text-tg-text-muted">
+            <p className="py-8 text-center text-[12px] text-[#8892a0]">
               {searched ? '没有找到该用户' : '输入账号后点搜索'}
             </p>
           ) : (
             results.map((friend) => (
               <div
                 key={friend.id}
-                className="flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 hover:bg-tg-surface-hover"
+                className="flex items-center gap-2.5 rounded-md px-2 py-2 hover:bg-[#f5f8fb]"
               >
                 <Avatar
                   id={friend.id}
                   name={friend.name}
-                  size="md"
+                  size="sm"
                   presence={friend.presence}
                   fill={peerAvatarClass(friend.id)}
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium text-tg-text-body">
+                  <p className="truncate text-[12.5px] font-medium text-[#1a1f26]">
                     {friend.name}
                   </p>
-                  <p className="truncate text-[11.5px] text-tg-text-muted">
-                    @{friend.handle} · {friend.bio}
+                  <p className="truncate font-mono text-[10.5px] text-[#8892a0]">
+                    @{friend.handle}
+                    {friend.bio ? ` · ${friend.bio}` : ''}
                   </p>
                 </div>
                 {friend.isFriend ? (
-                  <span className="shrink-0 text-[11.5px] text-tg-text-muted">
+                  <span className="shrink-0 font-mono text-[10.5px] text-[#8892a0]">
                     已是好友
                   </span>
                 ) : (
                   <Button
                     variant="outline"
                     size="sm"
-                    className="shrink-0 rounded-[10px] border-tg-border text-[11.5px] text-tg-brand-deep hover:bg-tg-brand-soft hover:text-tg-brand-deep"
+                    className="h-7 shrink-0 rounded-[7px] border-[#e7ecf2] bg-white px-2.5 text-[11.5px] text-[#3d6ea8] hover:bg-[#e9f1fb] hover:text-[#3d6ea8]"
                     disabled={addingId === friend.id}
                     onClick={() => {
                       setAddingId(friend.id);
@@ -152,10 +151,10 @@ export const AddFriendDialog: React.FC<AddFriendDialogProps> = ({ open, onClose 
                     }}
                   >
                     {addingId === friend.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                     ) : (
                       <>
-                        <UserPlus className="mr-1 h-3.5 w-3.5" />
+                        <UserPlus className="mr-1 h-3 w-3" aria-hidden="true" />
                         添加
                       </>
                     )}

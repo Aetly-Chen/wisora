@@ -1,8 +1,9 @@
 import io, { type Socket } from 'socket.io-client';
+import { getSocketBaseUrl } from './env';
 import { getToken } from './storage';
 import type { ChatEvent } from '@/types/chat';
 
-const BASE = import.meta.env.VITE_BASE_API ?? '';
+const SOCKET_BASE = getSocketBaseUrl();
 
 export type RealtimeEvent = ChatEvent;
 
@@ -23,7 +24,7 @@ export type RealtimeEvent = ChatEvent;
 export function subscribeRealtimeEvents(
   handler: (event: RealtimeEvent) => void,
 ): () => void {
-  const socket: Socket = io(`${BASE}/chat`, {
+  const socket: Socket = io(`${SOCKET_BASE}/chat`, {
     // 只用 websocket：省掉 polling 升级那一步，实时性更直接
     transports: ['websocket'],
     auth: (cb) => cb({ token: getToken() ?? '' }),

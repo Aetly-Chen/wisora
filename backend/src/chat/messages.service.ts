@@ -175,8 +175,6 @@ export class MessagesService {
     });
     return toMessage(created);
   }
-
-
 }
 
 function clampPageSize(limit?: number): number {

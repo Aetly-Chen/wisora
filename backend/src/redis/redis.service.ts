@@ -3,8 +3,8 @@ import {
   Logger,
   OnModuleDestroy,
   OnModuleInit,
-} from '@nestjs/common'
-import Redis from 'ioredis'
+} from '@nestjs/common';
+import Redis from 'ioredis';
 
 /**
  * 全局 Redis 客户端。
@@ -19,19 +19,27 @@ import Redis from 'ioredis'
  * 所以这里做三件事：接住 `error` 事件（节流）、配置退避重连、启动探测失败只告警。
  */
 @Injectable()
-export class RedisService
-  implements OnModuleInit, OnModuleDestroy
-{
-  private readonly logger = new Logger(RedisService.name)
+export class RedisService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(RedisService.name);
 
-  private readonly redis: Redis
+  private readonly redis: Redis;
+  private readonly enabled: boolean;
 
   constructor() {
+    /*
+     * 生产环境（如 Cloud Run）未显式配置 REDIS_HOST 时，直接进入静默降级模式，
+     * 避免持续向 localhost:6379 重连刷屏或拖慢容器冷启动；
+     * 本地开发默认仍连接 localhost:6379。
+     */
+    const configuredHost = process.env.REDIS_HOST?.trim();
+    this.enabled =
+      Boolean(configuredHost) || process.env.NODE_ENV !== 'production';
+
     this.redis = new Redis({
-      host: process.env.REDIS_HOST || 'localhost',
+      host: configuredHost || 'localhost',
       port: Number(process.env.REDIS_PORT) || 6379,
-      password:
-        process.env.REDIS_PASSWORD || undefined,
+      password: process.env.REDIS_PASSWORD || undefined,
+      lazyConnect: !this.enabled,
 
       /**
        * 断线重连：指数退避，封顶 3 秒。
@@ -39,7 +47,9 @@ export class RedisService
        * 默认策略是「立即重试、无限次」，Redis 不在时会在几十毫秒内
        * 刷出成百上千条 ECONNREFUSED。封顶之后既保留自愈能力，又不刷屏。
        */
-      retryStrategy: (times) => Math.min(times * 200, 3000),
+      retryStrategy: this.enabled
+        ? (times) => Math.min(times * 200, 3000)
+        : () => null,
 
       /**
        * 单条命令的重试上限。
@@ -48,8 +58,8 @@ export class RedisService
        * 最后集中爆出来（就是那次进程退出的直接来源）。降到 2 让调用方**尽快**
        * 拿到失败，由业务决定怎么办，而不是攒着一起炸。
        */
-      maxRetriesPerRequest: 2,
-    })
+      maxRetriesPerRequest: this.enabled ? 2 : 0,
+    });
 
     /**
      * ⚠️ 必须自己监听 `error`。
@@ -58,11 +68,11 @@ export class RedisService
      * （日志里的 `[ioredis] Unhandled error event`），断连期间每次重连都来一条。
      * 这里做 5 秒节流，避免一条断连把日志淹了。
      */
-    let lastLoggedAt = 0
+    let lastLoggedAt = 0;
     this.redis.on('error', (err: Error & { code?: string }) => {
-      const now = Date.now()
-      if (now - lastLoggedAt < 5000) return
-      lastLoggedAt = now
+      const now = Date.now();
+      if (now - lastLoggedAt < 5000) return;
+      lastLoggedAt = now;
       /**
        * 断连时 ioredis 抛的是 `AggregateError`，它的 `message` 是**空串** ——
        * 直接打 `err.message` 会得到一句「Redis 连接异常：」什么线索都没有。
@@ -70,22 +80,28 @@ export class RedisService
        */
       this.logger.warn(
         `Redis 连接异常：${err.message || err.code || err.name || 'unknown'}`,
-      )
-    })
+      );
+    });
 
     /**
      * 重连成功要有日志，否则「恢复了吗」只能靠猜。
      * `ready` 在首次连接和每次重连后都会触发。
      */
     this.redis.on('ready', () => {
-      this.logger.log('Redis 已连接（ready）')
-    })
+      this.logger.log('Redis 已连接（ready）');
+    });
   }
 
   async onModuleInit() {
+    if (!this.enabled) {
+      this.logger.warn(
+        '生产环境未配置 REDIS_HOST，Redis 已静默降级（限流/热缓存暂不启用）',
+      );
+      return;
+    }
     try {
-      await this.redis.ping()
-      this.logger.log('Redis connected')
+      await this.redis.ping();
+      this.logger.log('Redis connected');
     } catch (err) {
       /**
        * ⚠️ 这里**不能抛**。
@@ -98,7 +114,7 @@ export class RedisService
         `Redis 暂不可用，以降级模式启动（恢复后会自动重连）：${
           err instanceof Error ? err.message : String(err)
         }`,
-      )
+      );
     }
   }
 
@@ -108,14 +124,14 @@ export class RedisService
      * 退出路径上再抛一个错只会盖住真正的原因，这里直接吞掉。
      */
     try {
-      await this.redis.quit()
+      await this.redis.quit();
     } catch {
-      this.redis.disconnect()
+      this.redis.disconnect();
     }
   }
 
   getClient(): Redis {
-    return this.redis
+    return this.redis;
   }
 
   /**
@@ -138,18 +154,18 @@ export class RedisService
     fallback: T,
     timeoutMs = 300,
   ): Promise<T> {
-    let timer: NodeJS.Timeout | undefined
+    let timer: NodeJS.Timeout | undefined;
     try {
       return await Promise.race([
         fn(),
         new Promise<T>((resolve) => {
-          timer = setTimeout(() => resolve(fallback), timeoutMs)
+          timer = setTimeout(() => resolve(fallback), timeoutMs);
         }),
-      ])
+      ]);
     } catch {
-      return fallback
+      return fallback;
     } finally {
-      if (timer) clearTimeout(timer)
+      if (timer) clearTimeout(timer);
     }
   }
 }

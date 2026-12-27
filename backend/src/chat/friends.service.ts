@@ -5,12 +5,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
-import {
-  USER_SHAPE,
-  displayNameOf,
-  maskEmail,
-  toFriend,
-} from './chat.mapper';
+import { USER_SHAPE, displayNameOf, maskEmail, toFriend } from './chat.mapper';
 import type { FriendDto, Presence } from './types/chat-events';
 
 /**
@@ -212,7 +207,9 @@ export class FriendsService {
       where: { userId, friendId: { in: ids } },
     });
     if (count !== ids.length) {
-      throw new BadRequestException('只能与好友互动，部分成员不在你的好友列表中');
+      throw new BadRequestException(
+        '只能与好友互动，部分成员不在你的好友列表中',
+      );
     }
   }
 

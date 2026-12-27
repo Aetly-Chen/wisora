@@ -1,5 +1,6 @@
 import axios, { type AxiosInstance } from 'axios'
 import { REQUEST_TIMEOUT } from './constant'
+import { getApiBaseUrl } from './env'
 import type { RequestConfig } from './types'
 
 /**
@@ -97,7 +98,7 @@ interface RequestInstance
  * 避免 index.ts 和 interceptor.ts 产生循环依赖。
  */
 const request = axios.create({
-  baseURL: import.meta.env.VITE_BASE_API,
+  baseURL: getApiBaseUrl(),
   timeout: REQUEST_TIMEOUT,
 }) as RequestInstance
 

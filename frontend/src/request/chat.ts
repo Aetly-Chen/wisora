@@ -13,6 +13,7 @@
  */
 
 import request from './index';
+import { getApiBaseUrl } from './env';
 import { getToken } from './storage';
 import type {
   ChatAttachment,
@@ -24,7 +25,7 @@ import type {
 } from '@/types/chat';
 import { CHAT_FILE_MAX_BYTES } from '@/lib/chat-utils';
 
-const BASE = import.meta.env.VITE_BASE_API ?? '';
+const BASE = getApiBaseUrl();
 
 /**
  * 注入当前登录用户。
@@ -206,6 +207,20 @@ export function uploadAttachment(
       }
       return attachment;
     });
+}
+
+/**
+ * DELETE /chat/attachments/:id
+ *
+ * 删除已上传但尚未随消息发出的聊天附件。
+ */
+export function deleteChatAttachment(
+  id: string,
+): Promise<{ deleted: boolean }> {
+  return request.delete<{ deleted: boolean }>(
+    `/chat/attachments/${encodeURIComponent(id)}`,
+    { loading: false },
+  );
 }
 
 /**

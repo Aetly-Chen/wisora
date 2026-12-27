@@ -1,12 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, MessageSquarePlus, UserPlus, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Menu,
+  MessageSquare,
+  MessageSquarePlus,
+  Network,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useChatStore, visibleConversations } from '@/stores/useChatStore';
-import { useUserStore } from '@/stores/useAppStore';
 import { useCurrentUserId } from '@/lib/use-current-user';
 import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
-import { Avatar } from '@/components/Avatar';
-import { peerAvatarClass } from '@/lib/chat-utils';
 import { ConversationList } from '@/components/chat/ConversationList';
 import { ChatHeader } from '@/components/chat/ChatHeader';
 import { MessageList } from '@/components/chat/MessageList';
@@ -16,18 +23,38 @@ import { AddFriendDialog } from '@/components/chat/AddFriendDialog';
 import type { Conversation } from '@/types/chat';
 
 /**
- * 聊天页：整屏工作区，Telegram 风格。
+ * 聊天页（对齐 Studio 文档模块架构与冷白视觉体系）。
  *
- * 布局与 /agent、/notes 一致（都是 h-[100dvh] + 隐藏全局导航），
- * 所以从任一工作区切过来不会有"页面突然变矮"的跳动。
- *
- * 与那两个工作区不同的是配色：这里整套走 Telegram 的令牌
- * （--tg-*，见 index.css），不再用项目的暖白 + indigo。
- * 壁纸挂在 <main> 上而不是消息滚动容器上 —— 滚动时背景要不动。
- *
- * 移动端是「列表 ↔ 会话」的两态切换而不是左右压缩：
- * 两个 320px 的栏并排在手机上没法用，Telegram 也是这么处理的。
+ * 与工作台共用同一条 44px 最左侧活动栏（工作台 / 聊天 / 设置），
+ * 点击左侧「聊天」按钮即可展开，不再需要返回键；
+ * 左栏支持 VS Code 式拖拽调宽与收起/展开，且不渲染底部状态栏，整屏占满 100dvh。
  */
+
+const COLORS = {
+  bg: '#fbfcfe',
+  panel: '#ffffff',
+  panel2: '#f5f8fb',
+  ink: '#1a1f26',
+  ink2: '#4a5462',
+  ink3: '#8892a0',
+  line: '#e7ecf2',
+  line2: '#f0f4f8',
+  accent: '#3d6ea8',
+  accentSoft: '#e9f1fb',
+  dark: '#2b2622',
+};
+
+const LEFT_MIN = 200;
+const LEFT_MAX = 480;
+const CENTER_MIN = 360;
+const RAIL_W = 44;
+const LEFT_DEFAULT = 268;
+
+function readWidth(key: string, fallback: number, min: number, max: number): number {
+  if (typeof window === 'undefined') return fallback;
+  const raw = Number(window.localStorage.getItem(key));
+  return Number.isFinite(raw) && raw >= min && raw <= max ? raw : fallback;
+}
 
 const ChatPage: React.FC = () => {
   const navigate = useNavigate();
@@ -61,13 +88,26 @@ const ChatPage: React.FC = () => {
   const clearError = useChatStore((s) => s.clearError);
   const clearNotice = useChatStore((s) => s.clearNotice);
 
-  // 缺用户资料时会按令牌回查一次，拿不到就走加载态
   const currentUserId = useCurrentUserId();
-  const username = useUserStore((s) => s.username);
-  const email = useUserStore((s) => s.email);
 
+  const shellRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ startX: number; startW: number } | null>(null);
+
+  const [leftW, setLeftW] = useState(() =>
+    readWidth('chat:left', LEFT_DEFAULT, LEFT_MIN, LEFT_MAX),
+  );
+  const [leftCollapsed, setLeftCollapsed] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      window.localStorage.getItem('chat:leftCollapsed') === '1',
+  );
+  const [dragging, setDragging] = useState(false);
+
+  const [isNarrow, setIsNarrow] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches,
+  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  /** 点头像后的菜单（只有「查看主页」一项） */
+
   const [profileMenu, setProfileMenu] = useState<{
     userId: string;
     name: string;
@@ -83,20 +123,81 @@ const ChatPage: React.FC = () => {
   } | null>(null);
   const [sending, setSending] = useState(false);
 
+  const maxLeftForViewport = () => {
+    const budget = window.innerWidth - RAIL_W - CENTER_MIN;
+    return Math.max(LEFT_MIN, Math.min(LEFT_MAX, budget));
+  };
+
+  const onDragStart = (e: React.PointerEvent) => {
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragRef.current = { startX: e.clientX, startW: leftW };
+    setDragging(true);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  };
+
+  const onDragMove = (e: React.PointerEvent) => {
+    const d = dragRef.current;
+    if (!d) return;
+    const raw = d.startW + (e.clientX - d.startX);
+    const next = Math.round(Math.min(maxLeftForViewport(), Math.max(LEFT_MIN, raw)));
+    shellRef.current?.style.setProperty('--left', `${next}px`);
+  };
+
+  const onDragEnd = () => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    setDragging(false);
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+    if (!d) return;
+    const raw = Number(
+      shellRef.current?.style.getPropertyValue('--left').replace('px', ''),
+    );
+    if (!Number.isFinite(raw) || raw <= 0) return;
+    setLeftW(raw);
+    window.localStorage.setItem('chat:left', String(raw));
+  };
+
+  const resetWidth = () => {
+    shellRef.current?.style.setProperty('--left', `${LEFT_DEFAULT}px`);
+    setLeftW(LEFT_DEFAULT);
+    window.localStorage.removeItem('chat:left');
+  };
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const apply = () => {
+      setIsNarrow(mq.matches);
+      if (!mq.matches) setSidebarOpen(false);
+    };
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.matchMedia('(max-width: 767px)').matches) return;
+      const max = maxLeftForViewport();
+      setLeftW((w) => (w > max ? max : w));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const toggleLeft = () => {
+    setLeftCollapsed((prev) => {
+      const next = !prev;
+      window.localStorage.setItem('chat:leftCollapsed', next ? '1' : '0');
+      return next;
+    });
+  };
+
   // 初始化：拉好友与会话，并订阅实时事件
   useEffect(() => {
     if (!currentUserId) return;
-    /*
-     * 冷启动要不要自动进第一个会话 —— **只在桌面**这么做。
-     *
-     * 移动端布局是「消息区是底层、会话列表是抽屉」：一选中就直接进了某个
-     * 会话，用户连列表都没看到（Telegram 在手机上是先给列表）。
-     * 而且自动选中的是列表里第一个（置顶/最近活跃），
-     * 排在下面的未读会话在移动端就完全看不到了。
-     *
-     * 断点必须和布局用的 Tailwind `md` 一致（768px），
-     * 否则会出现「按桌面判定、按移动端渲染」的错位。
-     */
     const isDesktop = window.matchMedia('(min-width: 768px)').matches;
     void init(currentUserId, { autoSelect: isDesktop });
     return () => dispose();
@@ -125,7 +226,6 @@ const ChatPage: React.FC = () => {
 
   const handleOpen = (id: string) => {
     void openConversation(id);
-    // 移动端：选中会话后把列表收起，让出全部宽度
     setSidebarOpen(false);
   };
 
@@ -150,41 +250,102 @@ const ChatPage: React.FC = () => {
       ]
     : [];
 
+  const narrowAsideVisible = !activeId || sidebarOpen;
+  const asideInert = (!isNarrow && leftCollapsed) || (isNarrow && !narrowAsideVisible);
+
   return (
     <div
-      className="tg-app flex h-[100dvh] text-tg-text-body"
+      ref={shellRef}
       data-testid="chat-root"
+      className="relative grid h-[100dvh] w-full overflow-hidden"
+      style={{
+        background: COLORS.bg,
+        color: COLORS.ink,
+        ['--left' as string]: `${leftW}px`,
+        gridTemplateColumns: isNarrow
+          ? `${RAIL_W}px minmax(0,1fr)`
+          : `${RAIL_W}px ${leftCollapsed ? '0px' : 'var(--left)'} minmax(${CENTER_MIN}px,1fr)`,
+        gridTemplateRows: 'minmax(0,1fr)',
+        transition: dragging
+          ? 'none'
+          : 'grid-template-columns 180ms cubic-bezier(.2,.7,.3,1)',
+      }}
     >
-      {/* ================= 左：会话列表 ================= */}
-      <aside
-        /*
-         * 移动端是**两个整屏视图的切换**，不是「列表压在会话上的抽屉」。
-         *
-         * 显隐条件：没有选中会话、或用户主动打开了列表，就显示列表。
-         * 冷启动时不自动选中会话（见上面 init 的说明），所以第一屏就是列表 ——
-         * 「先进列表、点一条进会话」。
-         *
-         * 宽度一律占满屏（`w-full md:w-[320px]`）：
-         * 抽屉形态（320px + 遮罩）在 390px 的屏幕上会露出 70px 被压暗的会话，
-         * 看着像布局坏了；而且那正是「要点开侧边栏才能选好友」的来源。
-         * 桌面端由 `md:` 接管，仍是 320px 的固定左栏。
-         */
-        className={`${
-          !activeId || sidebarOpen ? 'flex' : 'hidden'
-        } absolute inset-y-0 left-0 z-30 w-full shrink-0 flex-col border-r border-tg-border-subtle bg-tg-surface md:static md:flex md:w-[320px]`}
+      {/* 活动栏：工作台 / 聊天 / 设置（与 StudioPage 完全同构） */}
+      <nav
+        aria-label="主模块"
+        className="relative z-40 flex flex-col items-center gap-0.5 border-r py-2.5"
+        style={{ background: COLORS.panel2, borderColor: COLORS.line }}
       >
-        <div className="flex items-center gap-1 px-3 py-2.5">
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            aria-label="返回首页"
-            title="返回首页"
-            className="rounded-full p-2 text-tg-text-muted transition-colors hover:bg-tg-surface-hover"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
+        <Link
+          to="/"
+          title="工作台"
+          aria-label="工作台"
+          className="grid h-[34px] w-[34px] place-items-center rounded-[9px] text-[#8892a0] transition-colors hover:bg-black/[0.05] hover:text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3d6ea8]"
+        >
+          <Network size={17} aria-hidden="true" />
+        </Link>
 
-          <h1 className="text-[17px] font-medium text-tg-text">聊天</h1>
+        <button
+          type="button"
+          title="聊天"
+          aria-label="聊天"
+          aria-current="page"
+          onClick={() => {
+            if (isNarrow) setSidebarOpen((v) => !v);
+            else if (leftCollapsed) toggleLeft();
+          }}
+          className="relative grid h-[34px] w-[34px] place-items-center rounded-[9px] bg-black/[0.06] text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3d6ea8]"
+        >
+          <span
+            className="absolute bottom-2 -left-1.5 top-2 w-0.5 rounded bg-[#3d6ea8]"
+            aria-hidden="true"
+          />
+          <MessageSquare size={17} aria-hidden="true" />
+        </button>
+
+        <span className="flex-1" />
+
+        <Link
+          to="/profile"
+          title="设置"
+          aria-label="设置"
+          className="grid h-[34px] w-[34px] place-items-center rounded-[9px] text-[#8892a0] transition-colors hover:bg-black/[0.05] hover:text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3d6ea8]"
+        >
+          <Settings size={17} aria-hidden="true" />
+        </Link>
+      </nav>
+
+      {/* 左栏：会话列表（无返回键，可收起与拖拽调宽） */}
+      <aside
+        aria-label="会话列表"
+        inert={asideInert || undefined}
+        className={
+          isNarrow
+            ? `fixed inset-y-0 left-[44px] right-0 z-30 flex flex-col overflow-hidden border-r border-[#e7ecf2] bg-[#f5f8fb] transition-transform duration-200 motion-reduce:transition-none ${
+                narrowAsideVisible
+                  ? 'translate-x-0'
+                  : 'invisible pointer-events-none -translate-x-full'
+              }`
+            : `flex min-h-0 flex-col overflow-hidden border-r border-[#e7ecf2] bg-[#f5f8fb] ${
+                leftCollapsed ? 'border-r-0' : ''
+              }`
+        }
+      >
+        <div className="flex items-center gap-1.5 px-3 pb-2 pt-3">
+          <span
+            className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[6px]"
+            style={{ background: COLORS.dark }}
+            aria-hidden="true"
+          >
+            <span
+              className="h-[6px] w-[6px] rounded-full"
+              style={{ background: COLORS.panel }}
+            />
+          </span>
+          <h1 className="text-[13px] font-semibold tracking-tight text-[#1a1f26]">
+            聊天
+          </h1>
 
           <div className="ml-auto flex items-center gap-0.5">
             <button
@@ -192,34 +353,42 @@ const ChatPage: React.FC = () => {
               onClick={() => setShowAddFriend(true)}
               aria-label="添加好友"
               title="添加好友"
-              className="rounded-full p-2 text-tg-text-muted transition-colors hover:bg-tg-surface-hover"
+              className="grid h-6 w-6 place-items-center rounded-md text-[#8892a0] transition-colors hover:bg-black/[0.06] hover:text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3d6ea8]"
             >
-              <UserPlus className="h-5 w-5" />
+              <UserPlus size={13.5} aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={() => setShowNewChat(true)}
               aria-label="新建聊天"
               title="新建聊天"
-              className="rounded-full p-2 text-tg-text-muted transition-colors hover:bg-tg-surface-hover"
+              className="grid h-6 w-6 place-items-center rounded-md text-[#8892a0] transition-colors hover:bg-black/[0.06] hover:text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3d6ea8]"
             >
-              <MessageSquarePlus className="h-5 w-5" />
+              <MessageSquarePlus size={13.5} aria-hidden="true" />
             </button>
-            {/*
-              移动端：从会话里点「返回」打开列表后，这里给一条退回该会话的路。
-              没有打开的会话时不渲染 —— 那时列表本身就是根视图，
-              没有可「收起」的东西，按钮点了也不会有任何反应（死控件）。
-              回到会话也可以直接点那一行，那条路径不重新拉消息。
-            */}
-            {activeId && (
+
+            {!isNarrow && (
+              <button
+                type="button"
+                aria-label="收起侧栏"
+                title="收起侧栏"
+                aria-expanded={!leftCollapsed}
+                onClick={toggleLeft}
+                className="grid h-6 w-6 place-items-center rounded-md text-[#8892a0] transition-colors hover:bg-black/[0.06] hover:text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3d6ea8]"
+              >
+                <PanelLeftClose size={14} aria-hidden="true" />
+              </button>
+            )}
+
+            {isNarrow && activeId && (
               <button
                 type="button"
                 onClick={() => setSidebarOpen(false)}
                 aria-label="返回当前会话"
                 title="返回当前会话"
-                className="rounded-full p-2 text-tg-text-muted transition-colors hover:bg-tg-surface-hover md:hidden"
+                className="grid h-6 w-6 place-items-center rounded-md text-[#8892a0] transition-colors hover:bg-black/[0.06] hover:text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3d6ea8]"
               >
-                <X className="h-5 w-5" />
+                <X size={14} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -241,40 +410,10 @@ const ChatPage: React.FC = () => {
             setMenu({ x: e.clientX, y: e.clientY, conversation });
           }}
         />
-
-        {/* 当前用户：点进个人资料。
-            与 AI 助手页底部同一种呈现方式，两处都通向 /profile ——
-            同一个东西点了要有同一个结果。 */}
-        <div className="border-t border-tg-border-subtle p-2.5">
-          <Link
-            to="/profile"
-            title="个人资料"
-            className="flex items-center gap-3 rounded-[10px] px-2.5 py-2 transition-colors hover:bg-tg-surface-hover"
-          >
-            <Avatar
-              id={meId || 'me'}
-              name={username || '我'}
-              size="lg"
-              fill={peerAvatarClass(meId || 'me')}
-            />
-            <div className="min-w-0">
-              <p className="truncate text-[14px] font-medium text-tg-text">
-                {username || '我'}
-              </p>
-              <p className="truncate text-[12px] text-tg-text-muted">
-                {email || '查看个人资料'}
-              </p>
-            </div>
-          </Link>
-        </div>
       </aside>
 
-      {/*
-        移动端不再需要遮罩：列表已经是整屏视图，两个状态互斥，没有"压在会话上"的半透明层。
-      */}
-
-      {/* ================= 右：会话区 ================= */}
-      <main className="tg-wallpaper flex min-w-0 flex-1 flex-col">
+      {/* 右：会话主区 */}
+      <main className="flex min-w-0 flex-col bg-white">
         {activeConversation ? (
           <>
             <ChatHeader
@@ -286,10 +425,14 @@ const ChatPage: React.FC = () => {
                   ? friends.find((f) => f.id === typing[activeConversation.id][0])?.name
                   : undefined
               }
+              leftCollapsed={!isNarrow && leftCollapsed}
+              onExpandLeft={toggleLeft}
               onBack={() => setSidebarOpen(true)}
               onTogglePin={() => void togglePin(activeConversation.id)}
               onToggleMute={() => void toggleMute(activeConversation.id)}
-              onOpenProfile={(userId, name, at) => setProfileMenu({ userId, name, x: at.x, y: at.y })}
+              onOpenProfile={(userId, name, at) =>
+                setProfileMenu({ userId, name, x: at.x, y: at.y })
+              }
             />
 
             <MessageList
@@ -300,10 +443,11 @@ const ChatPage: React.FC = () => {
               loading={messagesLoading}
               typingUserIds={typing[activeConversation.id] ?? []}
               onRetry={(id) => void retryMessage(id)}
-              onOpenProfile={(userId, name, at) => setProfileMenu({ userId, name, x: at.x, y: at.y })}
+              onOpenProfile={(userId, name, at) =>
+                setProfileMenu({ userId, name, x: at.x, y: at.y })
+              }
             />
 
-            {/* 点头像弹出的菜单：只有「个人主页」一项，点了跳 /profile?u= */}
             <ContextMenu
               open={profileMenu !== null}
               x={profileMenu?.x ?? 0}
@@ -316,7 +460,9 @@ const ChatPage: React.FC = () => {
                         id: 'profile',
                         label: `查看 ${profileMenu.name} 的主页`,
                         onSelect: () => {
-                          navigate(`/profile?u=${encodeURIComponent(profileMenu.userId)}`);
+                          navigate(
+                            `/profile?u=${encodeURIComponent(profileMenu.userId)}`,
+                          );
                           setProfileMenu(null);
                         },
                       },
@@ -336,40 +482,92 @@ const ChatPage: React.FC = () => {
             />
           </>
         ) : (
-          /* 没有选中会话：给一个能立刻行动的引导，而不是空白。
-             注意这一屏在移动端看不到 —— 那时列表是整屏根视图，会把这里盖住；
-             所以"查看会话列表"之类的按钮不必在这里放。 */
-          <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-white/70">
-              <MessageSquarePlus className="h-6 w-6 text-tg-brand-press" />
+          <>
+            <header className="flex h-10 shrink-0 items-center gap-2 border-b border-[#e7ecf2] bg-white px-3.5">
+              {!isNarrow && leftCollapsed && (
+                <button
+                  type="button"
+                  onClick={toggleLeft}
+                  aria-label="展开侧栏"
+                  title="展开侧栏"
+                  aria-expanded={false}
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[#4a5462] transition-colors hover:bg-black/[0.05] hover:text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3d6ea8]"
+                >
+                  <PanelLeftOpen size={15} aria-hidden="true" />
+                </button>
+              )}
+              {isNarrow && (
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen(true)}
+                  aria-label="打开会话列表"
+                  title="打开会话列表"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[#4a5462] transition-colors hover:bg-black/[0.05] hover:text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3d6ea8]"
+                >
+                  <Menu size={15} aria-hidden="true" />
+                </button>
+              )}
+              <span className="shrink-0 text-[12.5px] text-[#8892a0]">聊天</span>
+              <span className="shrink-0 text-[#8892a0] opacity-45" aria-hidden="true">
+                /
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[#1a1f26]">
+                未选择会话
+              </span>
+            </header>
+
+            <div className="flex flex-1 flex-col items-center justify-center bg-white px-6 text-center">
+              <div className="grid h-10 w-10 place-items-center rounded-[10px] border border-[#e7ecf2] bg-[#f5f8fb] text-[#3d6ea8]">
+                <MessageSquarePlus className="h-[18px] w-[18px]" aria-hidden="true" />
+              </div>
+              <h2 className="mt-3 text-[14px] font-semibold tracking-tight text-[#1a1f26]">
+                选择一个会话开始
+              </h2>
+              <p className="mt-1 max-w-xs text-[12px] leading-relaxed text-[#4a5462]">
+                从左侧的会话列表里挑一个开始。
+              </p>
+              <div className="mt-4 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewChat(true)}
+                  className="h-[30px] rounded-[8px] bg-[#2b2622] px-3 text-[12px] font-medium text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3d6ea8]"
+                >
+                  新建聊天
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAddFriend(true)}
+                  className="h-[30px] rounded-[8px] border border-[#e7ecf2] bg-white px-3 text-[12px] font-medium text-[#4a5462] transition-colors hover:bg-[#f5f8fb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3d6ea8]"
+                >
+                  添加好友
+                </button>
+              </div>
             </div>
-            <h2 className="mt-4 text-[15px] font-medium text-tg-text-body">
-              选择一个会话开始
-            </h2>
-            <p className="mt-1.5 max-w-xs text-[13px] leading-relaxed tg-wallpaper-text">
-              从左侧的会话列表里挑一个开始。
-            </p>
-            <div className="mt-5 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowNewChat(true)}
-                className="rounded-full bg-tg-brand-press px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-tg-brand-deep"
-              >
-                新建聊天
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAddFriend(true)}
-                className="rounded-full bg-white/85 px-4 py-2 text-[13px] font-medium text-tg-text-body transition-colors hover:bg-white"
-              >
-                添加好友
-              </button>
-            </div>
-          </div>
+          </>
         )}
       </main>
 
-      {/* ================= 浮层 ================= */}
+      {/* 拖拽分隔线（对齐 StudioPage：4px 热区 + 石墨灰拖动高亮） */}
+      {!isNarrow && !leftCollapsed && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整左侧会话栏宽度"
+          onPointerDown={onDragStart}
+          onPointerMove={onDragMove}
+          onPointerUp={onDragEnd}
+          onPointerCancel={onDragEnd}
+          onDoubleClick={resetWidth}
+          className={`absolute inset-y-0 z-20 w-1 cursor-col-resize transition-colors ${
+            dragging ? 'bg-[#4a5462]' : 'bg-transparent hover:bg-[#cfd7e0]'
+          }`}
+          style={{ left: `calc(${RAIL_W}px + var(--left) - 2px)` }}
+        />
+      )}
+
+      {dragging && <div className="absolute inset-0 z-10 cursor-col-resize" />}
+
+      {/* 浮层 */}
       <ContextMenu
         open={!!menu}
         x={menu?.x ?? 0}
@@ -388,13 +586,15 @@ const ChatPage: React.FC = () => {
 
       <AddFriendDialog open={showAddFriend} onClose={() => setShowAddFriend(false)} />
 
-      {/* 提示条：错误优先，与笔记页同一套呈现，只换成本页的配色 */}
+      {/* 提示条：冷白风格，错误走 assertive，普通提示走 polite */}
       {(error || notice) && (
         <div
-          className={`fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-[10px] border bg-tg-surface px-4 py-2.5 text-[13px] shadow-[0_4px_16px_rgb(0_0_0/0.16)] md:bottom-5 ${
+          role={error ? 'alert' : 'status'}
+          aria-live={error ? 'assertive' : 'polite'}
+          className={`fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-[8px] border bg-white px-3.5 py-2 text-[12px] shadow-md md:bottom-5 ${
             error
-              ? 'border-tg-danger/30 text-tg-danger'
-              : 'border-tg-online/35 text-tg-text-body'
+              ? 'border-red-200 text-red-600'
+              : 'border-[#e7ecf2] text-[#1a1f26]'
           }`}
         >
           <span className="max-w-[70vw]">{error || notice}</span>
@@ -402,9 +602,9 @@ const ChatPage: React.FC = () => {
             type="button"
             aria-label="关闭提示"
             onClick={() => (error ? clearError() : clearNotice())}
-            className="rounded p-0.5 text-tg-text-muted hover:text-tg-text-body"
+            className="grid h-6 w-6 place-items-center rounded text-[#8892a0] transition-colors hover:bg-black/[0.05] hover:text-[#1a1f26] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3d6ea8]"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       )}

@@ -31,20 +31,21 @@ export interface RequestConfig<T = any>
    * Token 刷新后的重试请求
    *
    * 重试请求不重新显示 Loading。
+   * （默认 false；当前为预留字段，拦截器实际通过 metadata.loadingShown 去重）
    */
   skipLoading?: boolean
 
-  cache?: boolean // 是否启用 GET 缓存（只对 GET 生效）
-  cacheTime?: number // 缓存有效期（毫秒）
-  retry?: number // 失败重试次数上限（网络错误/5xx；401 走刷新流程不算这里）
-  retryDelay?: number // 每次重试前的等待时间（毫秒）
-  cancelRepeat?: boolean // 是否取消「同 method + 同 url + 同参数」的重复请求
-  ignoreToken?: boolean // 是否跳过 Authorization 注入（登录、注册这类公开接口用）
-  ignoreError?: boolean // 是否不上报全局错误提示（页面自己展示错误时用它，避免一处错误弹两次）
-  ignoreResultCode?: boolean // 是否跳过信封解包与 code 判定，直接拿到原始响应体
-  requestId?: string // 外部指定请求 id；不传则自动生成
-  bypassRefresh?: boolean // 401 时是否跳过刷新流程，直接失败
-  metadata?: RequestMeta // 内部元信息，由拦截器写入
+  cache?: boolean // 是否启用 GET 缓存（默认 false，只对 GET 生效）
+  cacheTime?: number // 缓存有效期（毫秒；默认 300000，即 5 分钟，仅 cache 为 true 时生效）
+  retry?: number // 失败重试次数上限（默认 0，不重试；网络错误/5xx，401 走刷新流程不算这里）
+  retryDelay?: number // 每次重试前的等待时间（毫秒；默认 1000，即 constant.ts 的 RETRY_DELAY）
+  cancelRepeat?: boolean // 是否取消「同 method + 同 url + 同参数」的重复请求（默认 false）
+  ignoreToken?: boolean // 是否跳过 Authorization 注入（默认 false；登录、注册这类公开接口传 true）
+  ignoreError?: boolean // 是否不上报全局错误提示（默认 false；页面自己展示错误时传 true，避免一处错误弹两次）
+  ignoreResultCode?: boolean // 是否跳过信封解包与 code 判定，直接拿到原始响应体（默认 false）
+  requestId?: string // 外部指定请求 id（默认 undefined，不传时按「method:url:时间戳」自动生成）
+  bypassRefresh?: boolean // 401 时是否跳过刷新流程直接失败（默认 false）
+  metadata?: RequestMeta // 内部元信息（默认由请求拦截器自动写入，调用方无需传）
 }
 
 /**

@@ -110,6 +110,8 @@ model Attachment {
 
   /// 用户看到的原始文件名
   filename   String
+  /// 相对路径（含文件夹层级，如 "docs/sub/a.md"；单文件直传为 null）
+  relativePath String?
   mimeType   String
   /// 字节数
   size       Int

@@ -79,16 +79,12 @@ export class AuthController {
     }
   }
   @Post('send-forgot-password-code')
-async sendForgotPasswordCode(
-  @Body() dto: SendForgotPasswordCodeDto,
-) {
-  return this.authService.sendForgotPasswordCode(dto);
-}
+  async sendForgotPasswordCode(@Body() dto: SendForgotPasswordCodeDto) {
+    return this.authService.sendForgotPasswordCode(dto);
+  }
 
-@Post('forgot-password')
-async forgotPassword(
-  @Body() dto: ForgotPasswordDto,
-) {
-  return this.authService.forgotPassword(dto);
-}
+  @Post('forgot-password')
+  async forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.authService.forgotPassword(dto);
+  }
 }

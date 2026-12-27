@@ -39,6 +39,17 @@ export const ALLOWED_MIME = new Set([
   'application/x-zip-compressed',
   'video/mp4',
 ]);
+/** 禁止上传的平台可执行二进制/脚本后缀（按需增减，如工作台需要 .sh 可从这里去掉） */
+const BLOCKED_EXT = new Set([
+  '.exe',
+  '.msi',
+  '.bat',
+  '.cmd',
+  '.com',
+  '.scr',
+  '.dll',
+  '.vbs',
+]);
 
 /**
  * 还原文件名编码。
@@ -53,20 +64,38 @@ export const ALLOWED_MIME = new Set([
  * 还原结果若含替换字符 U+FFFD，说明本就不是误读，同样保持原样。
  */
 export function decodeFilename(name: string): string {
+  if (/[^\u0000-\u00ff]/.test(name)) return name;
   if (!/[\u0080-\u00ff]/.test(name)) return name;
   const decoded = Buffer.from(name, 'latin1').toString('utf8');
   return decoded.includes('\uFFFD') ? name : decoded;
 }
-
 /**
- * 校验上传文件：非空 → 体积 → MIME 白名单。
- *
- * 注意校验顺序是「先小后大」：体积检查是纯计算，
- * MIME 检查要看集合，先做便宜的。
+ * 规范化前端传入的相对路径：
+ * - 统一分隔符为 "/"
+ * - 拦截 "." / ".." 防止路径穿越
+ * - 只有包含目录层级（至少 2 段）时才返回路径，单文件返回 null
  */
+export function normalizeRelativePath(raw?: string): string | null {
+  if (!raw) return null;
+  const decoded = decodeFilename(raw).replace(/\\/g, '/').trim();
+  const parts = decoded.split('/').filter(Boolean);
+  if (parts.length < 2) return null;
+  if (parts.some((p) => p === '.' || p === '..')) {
+    throw new BadRequestException('非法的相对路径');
+  }
+  return parts.join('/');
+}
+
+/** 判断是否支持任何安全的工作台文件（仅限制体积、非空与高危可执行后缀） */
+export interface AssertUploadableOptions {
+  /** true 时不限制 MIME 白名单，改为放行除 BLOCKED_EXT 之外的文件 */
+  allowWorkspaceFiles?: boolean;
+}
+
 export function assertUploadable(
   file: UploadedFileLike,
   maxBytes: number,
+  options: AssertUploadableOptions = {},
 ): void {
   if (file.size === 0) {
     throw new BadRequestException('文件为空，无法上传');
@@ -76,7 +105,18 @@ export function assertUploadable(
       `单个文件不能超过 ${Math.round(maxBytes / 1024 / 1024)} MB`,
     );
   }
+
+  if (options.allowWorkspaceFiles) {
+    const dotIdx = file.originalname.lastIndexOf('.');
+    const ext = dotIdx >= 0 ? file.originalname.slice(dotIdx).toLowerCase() : '';
+    if (ext && BLOCKED_EXT.has(ext)) {
+      throw new BadRequestException(`出于安全限制，不支持上传 ${ext} 文件`);
+    }
+    return;
+  }
+
   if (!ALLOWED_MIME.has(file.mimetype)) {
     throw new BadRequestException(`不支持的文件类型：${file.mimetype}`);
   }
 }
+

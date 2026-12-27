@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common'
-import * as nodemailer from 'nodemailer'
+import { Injectable } from '@nestjs/common';
+import * as nodemailer from 'nodemailer';
 
 @Injectable()
 export class MailService {
@@ -11,12 +11,9 @@ export class MailService {
       user: process.env.MAIL_USER,
       pass: process.env.MAIL_PASSWORD,
     },
-  })
+  });
 
-  async sendRegisterCode(
-    email: string,
-    code: string,
-  ) {
+  async sendRegisterCode(email: string, code: string) {
     const result = await this.transporter.sendMail({
       from: `"Wisora" <${process.env.MAIL_FROM}>`,
       to: email,
@@ -46,10 +43,10 @@ export class MailService {
           </p>
         </div>
       `,
-    })
+    });
 
-    console.log('邮件发送成功:', result.messageId)
+    console.log('邮件发送成功:', result.messageId);
 
-    return result
+    return result;
   }
 }

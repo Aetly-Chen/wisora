@@ -11,6 +11,8 @@ import { StorageModule } from './common/storage/storage.module';
 import { RateLimitModule } from './common/rate-limit/rate-limit.module';
 import { RealtimeModule } from './common/realtime/realtime.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { NotesModule } from './notes/notes.module';
+import { AttachmentsModule } from './attachments/attachments.module';
 
 @Module({
   imports: [
@@ -35,6 +37,8 @@ import { PrismaModule } from './prisma/prisma.module';
     VerificationCodeModule,
     MailModule,
     ChatModule,
+    NotesModule,
+    AttachmentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

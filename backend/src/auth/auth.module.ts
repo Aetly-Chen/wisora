@@ -6,9 +6,9 @@ import { JwtModule } from '@nestjs/jwt';
 import { VerificationCodeModule } from '../verification-code/verification-code.module';
 
 @Module({
-  imports: [MailModule, VerificationCodeModule,JwtModule.register({})],
+  imports: [MailModule, VerificationCodeModule, JwtModule.register({})],
   controllers: [AuthController],
   providers: [AuthService],
-  exports: [AuthService]
+  exports: [AuthService],
 })
 export class AuthModule {}

@@ -5,26 +5,26 @@ import {
   HttpException,
   HttpStatus,
   Logger,
-} from '@nestjs/common'
-import { Request, Response } from 'express'
+} from '@nestjs/common';
+import { Request, Response } from 'express';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
-  private readonly logger = new Logger(HttpExceptionFilter.name)
+  private readonly logger = new Logger(HttpExceptionFilter.name);
 
   catch(exception: unknown, host: ArgumentsHost) {
-    const ctx = host.switchToHttp()
-    const response = ctx.getResponse<Response>()
+    const ctx = host.switchToHttp();
+    const response = ctx.getResponse<Response>();
 
-    let status = HttpStatus.INTERNAL_SERVER_ERROR
-    let message = 'Internal Server Error'
+    let status = HttpStatus.INTERNAL_SERVER_ERROR;
+    let message = 'Internal Server Error';
 
     if (exception instanceof HttpException) {
-      status = exception.getStatus()
-      const res = exception.getResponse()
+      status = exception.getStatus();
+      const res = exception.getResponse();
 
       if (typeof res === 'string') {
-        message = res
+        message = res;
       } else if (typeof res === 'object' && res !== null) {
         /*
          * 只认 Nest 的标准形状 `{ message }`（以及内置异常自带的 `error`）。
@@ -33,8 +33,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
          * 'Internal Server Error'，文案静默丢失。要报给用户就用
          * BadRequestException / NotFoundException / HttpException(字符串, status)。
          */
-        const body = res as Record<string, any>
-        message = body.message || body.error || message
+        const body = res as Record<string, any>;
+        message = body.message || body.error || message;
       }
     } else {
       /*
@@ -46,24 +46,24 @@ export class HttpExceptionFilter implements ExceptionFilter {
        *
        * 想让用户看到原因，必须包成 HttpException 抛出来。
        */
-      const request = ctx.getRequest<Request>()
+      const request = ctx.getRequest<Request>();
       const where =
         typeof request?.method === 'string' &&
         typeof request?.originalUrl === 'string'
           ? `${request.method} ${request.originalUrl}`
-          : '未知请求'
+          : '未知请求';
       const detail =
         exception instanceof Error
           ? (exception.stack ?? exception.message)
-          : String(exception)
+          : String(exception);
 
-      this.logger.error(`未处理异常 ${where}`, detail)
+      this.logger.error(`未处理异常 ${where}`, detail);
     }
 
     response.status(status).json({
       code: status,
       msg: message,
       data: null,
-    })
+    });
   }
 }
